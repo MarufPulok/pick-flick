@@ -32,6 +32,16 @@ export const GenerateRecommendationReqSchema = z.object({
    * SMART mode only: mood languages that replace the profile languages for this pick
    */
   languages: z.array(z.string().min(2).max(5)).optional(),
+
+  /**
+   * SMART mode only (typed mood): TMDB keyword id for a theme such as "time travel"
+   */
+  keyword: z.number().int().positive().optional(),
+
+  /**
+   * SMART mode only (typed mood): every genre must match (AND) and the query never relaxes to unfiltered
+   */
+  matchAll: z.boolean().optional(),
   
   /**
    * Minimum TMDB rating (0-10)

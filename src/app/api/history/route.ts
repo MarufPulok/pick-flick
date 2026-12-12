@@ -10,8 +10,6 @@ import { connectToDatabase } from '@/infrastructure/db';
 import { UserModel } from '@/infrastructure/db/models';
 import { auth } from '@/lib/auth';
 import { HistoryService } from '@/services/history.service';
-import { takeBudget } from '@/infrastructure/external/llm.client';
-import { attributeFeedback } from '@/services/llm-features.service';
 import { after, NextRequest, NextResponse } from 'next/server';
 
 export async function GET(req: NextRequest) {
@@ -89,8 +87,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    // The note only steers preference learning; keep it out of the stored history row.
-    const { note, ...validated } = RecordActionReqSchema.parse(body);
+    const validated = RecordActionReqSchema.parse(body);
 
     await connectToDatabase();
     
@@ -109,17 +106,13 @@ export async function POST(req: NextRequest) {
     // Every action teaches the recommender (async, don't block response)
     {
       const { PreferenceWeightsService } = await import('@/services/preference-weights.service');
-      const allGenres = validated.genreIds || [];
-      const userId = user._id.toString();
-      // A note narrows the genres the signal lands on; the LLM call must not delay the response.
-      after(() => (note && allGenres.length > 0 && takeBudget(`feedback:${userId}`, 20) ? attributeFeedback(note, allGenres) : Promise.resolve(null))
-        .then((narrowed) => PreferenceWeightsService.updateWeights({
-          userId,
-          action: validated.action,
-          genreIds: narrowed ?? allGenres,
-          contentType: validated.contentType,
-          language: validated.originalLanguage || 'en',
-        })).catch(err => {
+      after(() => PreferenceWeightsService.updateWeights({
+        userId: user._id.toString(),
+        action: validated.action,
+        genreIds: validated.genreIds || [],
+        contentType: validated.contentType,
+        language: validated.originalLanguage || 'en',
+      }).catch(err => {
         console.error('Failed to update preference weights:', err);
       }));
     }

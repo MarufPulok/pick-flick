@@ -299,19 +299,23 @@ class TMDBClient {
   /**
    * Resolve a keyword name to its TMDB keyword id (for discover with_keywords).
    * Ids never change, so the module-level map is the cache.
+   * `exact` refuses the closest-match fallback (for user-typed text).
    */
   private keywordIds = new Map<string, number | null>();
-  async getKeywordId(name: string): Promise<number | null> {
-    const cached = this.keywordIds.get(name);
+  async getKeywordId(name: string, exact = false): Promise<number | null> {
+    const key = `${exact ? '=' : '~'}${name}`;
+    const cached = this.keywordIds.get(key);
     if (cached !== undefined) return cached;
     const id = await this.rateLimiter.throttle(async () => {
       const response = await this.client.get<{ results: { id: number; name: string }[] }>('/search/keyword', {
         params: { query: name },
       });
-      const exact = response.data.results.find((k) => k.name.toLowerCase() === name.toLowerCase());
-      return (exact ?? response.data.results[0])?.id ?? null;
-    }).catch(() => null);
-    this.keywordIds.set(name, id);
+      const match = response.data.results.find((k) => k.name.toLowerCase() === name.toLowerCase());
+      return (match ?? (exact ? undefined : response.data.results[0]))?.id ?? null;
+    }).catch(() => undefined);
+    if (id === undefined) return null; // a failed lookup is retried next time, not cached
+    if (this.keywordIds.size > 5000) this.keywordIds.clear(); // typed text makes the key space open-ended
+    this.keywordIds.set(key, id);
     return id;
   }
 

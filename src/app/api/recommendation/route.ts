@@ -52,11 +52,13 @@ export async function POST(req: NextRequest) {
       const ctx = await loadSmartContext(userId);
       profileComplete = ctx.profileComplete;
       served = ctx.served;
-      log.debug('Smart mode', { profileComplete, moodGenres: validated.genres, moodLanguages: validated.languages });
+      log.debug('Smart mode', { profileComplete, moodGenres: validated.genres, moodLanguages: validated.languages, moodKeyword: validated.keyword });
       recommendation = await RecommendationService.generateSmartRecommendation({
         ...ctx.request,
         moodGenres: validated.genres,
         moodLanguages: validated.languages,
+        moodKeyword: validated.keyword,
+        moodMatchAll: validated.matchAll,
       });
     } else {
       // Filtered mode - use request filters

@@ -6,16 +6,16 @@
 import { MoodTextReqSchema } from '@/dtos';
 import { auth } from '@/lib/auth';
 import { takeBudget } from '@/infrastructure/external/llm.client';
-import { keywordMood, parseMoodText } from '@/lib/mood-text';
+import { parseMoodText } from '@/lib/mood-text';
 import { NextRequest, NextResponse } from 'next/server';
 
 /**
  * @swagger
  * /api/mood-text:
  *   post:
- *     summary: Map typed mood text to genres and languages (LLM, keyword fallback)
+ *     summary: Map typed mood text to genres, languages and a theme keyword (LLM, keyword fallback)
  *     responses:
- *       200: { description: "{ genres, languages, source }" }
+ *       200: { description: "{ genres, languages, keywordId, source }" }
  *       400: { description: Invalid text }
  *       401: { description: Unauthorized }
  */
@@ -33,10 +33,7 @@ export async function POST(req: NextRequest) {
 
     const { text } = parsed.data;
     const userKey = session.user.id ?? session.user.email;
-    if (!takeBudget(`mood-text:${userKey}`, 30)) {
-      return NextResponse.json({ ...keywordMood(text), source: 'rules' });
-    }
-    return NextResponse.json(await parseMoodText(text));
+    return NextResponse.json(await parseMoodText(text, takeBudget(`mood-text:${userKey}`, 30)));
   } catch (error) {
     console.error('Mood text POST error:', error);
     return NextResponse.json({ error: 'Failed to parse mood' }, { status: 500 });

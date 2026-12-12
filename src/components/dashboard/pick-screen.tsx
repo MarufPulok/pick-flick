@@ -16,6 +16,7 @@ import { Ban, Bookmark, BookmarkCheck, Eye, ThumbsDown, ThumbsUp } from 'lucide-
 import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { MoodTextInput } from './mood-text-input';
 import { StreamPlayer } from './stream-player';
 
@@ -80,9 +81,8 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
   const [showStream, setShowStream] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [showSeen, setShowSeen] = useState(false);
-  const [note, setNote] = useState('');
   // Typed mood stays the active filter for follow-ups, like an active chip.
-  const [textOpts, setTextOpts] = useState<{ genres: string[]; languages: string[] } | null>(null);
+  const [textOpts, setTextOpts] = useState<{ genres: string[]; languages: string[]; keyword?: number; matchAll: true } | null>(null);
   const moodText = useMoodText();
   // The outgoing backdrop stays under the incoming one, so the room never goes bare between picks.
   const [prevBackdrop, setPrevBackdrop] = useState<string | null>(null);
@@ -104,7 +104,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
   };
 
   const generate = useCallback(
-    async (opts: { genres?: string[]; languages?: string[]; mode?: Mode } = {}) => {
+    async (opts: { genres?: string[]; languages?: string[]; keyword?: number; matchAll?: boolean; mode?: Mode } = {}) => {
       const id = ++requestId.current;
       setIsLoading(true);
       setError(null);
@@ -121,7 +121,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
               language: filters.language,
               minRating: RATING_TIERS[filters.rating].min,
             }
-          : { mode: 'SMART', genres: opts.genres, languages: opts.languages }
+          : { mode: 'SMART', genres: opts.genres, languages: opts.languages, keyword: opts.keyword, matchAll: opts.matchAll }
       );
       try {
         const ready = next.current;
@@ -175,8 +175,12 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
 
   const pickFromText = (text: string) => {
     moodText.mutate(text, {
-      onSuccess: ({ genres, languages }) => {
-        const opts = genres.length || languages.length ? { genres, languages } : null;
+      onSuccess: ({ genres, languages, keywordId }) => {
+        const opts = genres.length || languages.length || keywordId
+          ? { genres, languages, keyword: keywordId ?? undefined, matchAll: true as const }
+          : null;
+        // Nothing understood: say so instead of serving an unrelated profile pick.
+        if (!opts) return void toast("Couldn't match that. Try a genre, language or theme, like \"time travel\".");
         track({ type: 'chip', label: 'text' });
         setActiveChip(null);
         setTextOpts(opts);
@@ -186,10 +190,9 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
     });
   };
 
-  const act = (action: 'LIKED' | 'DISLIKED' | 'BLACKLISTED' | 'WATCHED' | 'SKIPPED', seenNote?: string) => {
+  const act = (action: 'LIKED' | 'DISLIKED' | 'BLACKLISTED' | 'WATCHED' | 'SKIPPED') => {
     if (!pick || isRecording) return;
     setShowSeen(false);
-    setNote('');
     setStamp(`${pick.tmdbId}:${action}`);
     recordAction({
       tmdbId: pick.tmdbId,
@@ -202,7 +205,6 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
       source: mode,
       genreIds: pick.genreIds,
       originalLanguage: pick.originalLanguage,
-      ...(seenNote?.trim() && { note: seenNote.trim() }),
     });
     if (action !== 'LIKED') generate(textOpts ?? chipOpts(activeChip));
   };
@@ -405,25 +407,15 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showSeen} onOpenChange={(o) => { setShowSeen(o); if (!o) setNote(''); }}>
+      <Dialog open={showSeen} onOpenChange={setShowSeen}>
         <DialogContent className="max-w-sm">
           <DialogTitle className="font-display text-xl font-semibold">Seen it. How was it?</DialogTitle>
           <p className="text-sm text-muted-foreground">Your answer shapes what comes next.</p>
-          <label htmlFor="seen-note" className="sr-only">Anything specific? (optional)</label>
-          <input
-            id="seen-note"
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={200}
-            placeholder="Anything specific? (optional)"
-            className="h-10 w-full rounded-md border border-border bg-transparent px-3 text-sm text-foreground caret-accent outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-accent focus:ring-3 focus:ring-accent/35"
-          />
           <div className="mt-2 flex gap-3">
-            <Button variant="play" className="flex-1" onClick={() => { act('LIKED', note); generate(); }}>Loved it</Button>
-            <Button variant="ghost" className="flex-1" onClick={() => act('DISLIKED', note)}>Not for me</Button>
+            <Button variant="play" className="flex-1" onClick={() => { act('LIKED'); generate(textOpts ?? chipOpts(activeChip)); }}>Loved it</Button>
+            <Button variant="ghost" className="flex-1" onClick={() => act('DISLIKED')}>Not for me</Button>
           </div>
-          <button type="button" onClick={() => act('WATCHED', note)} className="mt-1 cursor-pointer text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">
+          <button type="button" onClick={() => act('WATCHED')} className="mt-1 cursor-pointer text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">
             Just mark as seen
           </button>
         </DialogContent>

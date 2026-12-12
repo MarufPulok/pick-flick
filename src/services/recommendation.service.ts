@@ -27,6 +27,9 @@ const MOVIE_TO_TV_GENRE: Record<string, string | null> = {
   '53': '9648', '27': '9648', '36': '10768', '10402': null, '10749': null, '10770': null,
 };
 
+/** Movie genres whose TV mapping above is a stand-in, not the same genre. */
+const STAND_IN_TV = new Set(['53', '27', '36']);
+
 /** Onboarding anime tags → TMDB keyword names, resolved to ids at query time. */
 const ANIME_TAG_KEYWORD: Record<string, string> = {
   shonen: 'shounen', shojo: 'shoujo', seinen: 'seinen', josei: 'josei',
@@ -123,6 +126,10 @@ interface SmartRequest {
   moodGenres?: string[];
   /** Explicit mood languages (a "Korean night" chip): replace profile languages. */
   moodLanguages?: string[];
+  /** Typed mood theme (TMDB keyword id, "time travel"): sent as with_keywords, skips seeds. */
+  moodKeyword?: number;
+  /** Typed mood: every mood genre must match (AND) and discover never relaxes to an unfiltered query. */
+  moodMatchAll?: boolean;
 }
 
 interface QueryStrategy {
@@ -632,6 +639,9 @@ export class RecommendationService {
     const languages = langSource.length > 0 ? [...new Set(langSource)] : ['en'];
     const mood = request.moodGenres?.length ? request.moodGenres : null;
     const genres = mood ?? request.genres;
+    const strict = request.moodMatchAll ? { keyword: request.moodKeyword } : undefined;
+    // Typed mood queries only what the text asked for; profile genres still shape the score.
+    const queryGenres = strict ? mood ?? [] : genres;
     const weights = request.weights ?? {};
     // ANIME is always Japanese, so a mood language without 'ja' ("Korean night") drops that lane.
     const moodNoJa = !!request.moodLanguages?.length && !request.moodLanguages.includes('ja');
@@ -653,10 +663,10 @@ export class RecommendationService {
     // 1. Source: one discover query per content type (equal budget) + every seed.
     // Any mood chip (genre or language) skips seeds: seed candidates bypass the
     // language filter, so "Korean night" would otherwise serve English seed recs.
-    const seeds = mood || request.moodLanguages?.length ? [] : request.seeds ?? [];
+    const seeds = mood || request.moodLanguages?.length || request.moodKeyword ? [] : request.seeds ?? [];
     const pool = (
       await Promise.all([
-        ...types.map((t) => this.discoverCandidates(t, genres, languages, minRating, keep, weights.genres)),
+        ...types.map((t) => this.discoverCandidates(t, queryGenres, languages, minRating, keep, weights.genres, strict)),
         ...seeds.map((s) => this.seedCandidates(s)),
       ])
     ).flat();
@@ -716,6 +726,8 @@ export class RecommendationService {
    * Popularity-sorted discover for a content type. When fewer than THIN results
    * survive `keep` (exclusions, vote floor), digs deeper pages, then drops
    * genres, then tries other profile languages, all inside SOURCE_BUDGET_MS.
+   * `strict` (typed mood): all genres AND-ed plus the theme keyword, relaxed one
+   * side at a time but never to unfiltered, which served off-theme picks.
    */
   private static async discoverCandidates(
     contentType: ContentType,
@@ -723,7 +735,8 @@ export class RecommendationService {
     languages: string[],
     minRating: number,
     keep: (c: Candidate) => boolean,
-    genreWeights?: Weights
+    genreWeights?: Weights,
+    strict?: { keyword?: number }
   ): Promise<Candidate[]> {
     const deadline = Date.now() + SOURCE_BUDGET_MS;
     const results: Candidate[] = [];
@@ -747,11 +760,20 @@ export class RecommendationService {
     };
 
     const run = async (): Promise<Candidate[]> => {
-      const usable = genresFor(contentType, genres);
-      const picked = pickGenres(usable, usable.length >= 2 && Math.random() > 0.5 ? 2 : 1, genreWeights);
+      let usable = genresFor(contentType, genres);
+      if (strict && contentType !== 'MOVIE') {
+        // TV has no Horror, Thriller, History, Romance or Music genre; their stand-ins
+        // (Mystery, nothing) would serve off-mood shows. With a theme keyword, query the
+        // keyword without them; without one, this lane has nothing honest to offer.
+        const missing = genres.filter((g) => STAND_IN_TV.has(g) || MOVIE_TO_TV_GENRE[g] === null);
+        if (missing.length && !strict.keyword) return [];
+        if (missing.length) usable = genresFor(contentType, genres.filter((g) => !missing.includes(g)));
+      }
+      const picked = strict ? usable : pickGenres(usable, usable.length >= 2 && Math.random() > 0.5 ? 2 : 1, genreWeights);
       const base: TMDBDiscoverParams = {
         sort_by: 'popularity.desc',
-        page: 1 + Math.floor(Math.random() * 3),
+        // A themed query can be a single page; a random start would skip it.
+        page: strict ? 1 : 1 + Math.floor(Math.random() * 3),
         'vote_average.gte': Math.max(0, minRating - 0.5),
         'vote_count.gte': DISCOVER_VOTE_GTE,
       };
@@ -760,14 +782,20 @@ export class RecommendationService {
       if (contentType === 'ANIME') {
         params.with_original_language = 'ja';
         params.with_genres = '16';
-        const keyword = Math.random() > 0.5 ? await this.animeKeyword(genres) : null;
-        if (keyword) params.with_keywords = String(keyword);
-        else if (picked[0]) params.with_genres = `16,${picked[0]}`;
+        if (strict) {
+          if (picked.length) params.with_genres = ['16', ...picked].join(',');
+        } else {
+          const keyword = Math.random() > 0.5 ? await this.animeKeyword(genres) : null;
+          if (keyword) params.with_keywords = String(keyword);
+          else if (picked[0]) params.with_genres = `16,${picked[0]}`;
+        }
       } else {
-        // Rotate through the user's languages so every preference gets a turn.
-        params.with_original_language = languages[Math.floor(Math.random() * languages.length)];
-        if (picked.length) params.with_genres = picked.join('|');
+        // Rotate through the user's languages so every preference gets a turn. A typed
+        // mood asks every language at once (OR): themed queries are thin per language.
+        params.with_original_language = strict ? languages.join('|') : languages[Math.floor(Math.random() * languages.length)];
+        if (picked.length) params.with_genres = picked.join(strict ? ',' : '|');
       }
+      if (strict?.keyword) params.with_keywords = String(strict.keyword);
 
       // A type that sources nothing drops out of tonight's lottery, which quietly
       // hands its share to the types that never run dry (ANIME is always ja+16).
@@ -775,24 +803,39 @@ export class RecommendationService {
       // a roll comes back thin, retry the same query in another profile language,
       // English first. ANIME is fixed to ja and gets one pass.
       const first = params.with_original_language!;
-      const retries = contentType === 'ANIME' ? [] : languages.filter((l) => l !== first).sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : 0)).slice(0, 2);
+      const retries = contentType === 'ANIME' || strict ? [] : languages.filter((l) => l !== first).sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : 0)).slice(0, 2);
       for (const lang of [first, ...retries]) {
         // Japanese TV is ~95% anime and that lane belongs to ANIME; keep SERIES live-action.
         const p: TMDBDiscoverParams = { ...params, with_original_language: lang };
-        if (contentType === 'SERIES' && lang === 'ja') p.without_genres = '16';
+        if (contentType === 'SERIES' && lang.split('|').includes('ja')) p.without_genres = '16';
         let got = await fetch(p);
         if (enough()) break;
         // Mostly-seen first page: go deeper on the same query before relaxing it.
         // A short page means there is nothing deeper.
-        for (const page of DEEP_PAGES) {
+        for (const page of strict ? [2, 3, 4] : DEEP_PAGES) {
           if (!got || got.length < PAGE_SIZE) break;
           got = await fetch({ ...p, page });
           if (enough()) return results;
         }
-        const relaxed: TMDBDiscoverParams = { ...base, with_original_language: lang };
-        if (p.without_genres) relaxed.without_genres = p.without_genres;
-        if (contentType === 'ANIME') relaxed.with_genres = '16';
-        await fetch(relaxed);
+        if (strict) {
+          // Keyword alone first (the user's own word), then genres alone. Never unfiltered.
+          if (p.with_keywords && picked.length) {
+            // Animation is a format, not a mood: "spooky anime" never relaxes to live action.
+            const keywordOnly: TMDBDiscoverParams = { ...p, with_genres: '16' };
+            if (contentType !== 'ANIME' && !picked.includes('16')) delete keywordOnly.with_genres;
+            const genresOnly: TMDBDiscoverParams = { ...p };
+            delete genresOnly.with_keywords;
+            for (const q of [keywordOnly, genresOnly]) {
+              await fetch(q);
+              if (enough()) break;
+            }
+          }
+        } else {
+          const relaxed: TMDBDiscoverParams = { ...base, with_original_language: lang };
+          if (p.without_genres) relaxed.without_genres = p.without_genres;
+          if (contentType === 'ANIME') relaxed.with_genres = '16';
+          await fetch(relaxed);
+        }
         if (enough() || Date.now() >= deadline) break;
       }
       return results;
