@@ -10,6 +10,7 @@ import { connectToDatabase } from '@/infrastructure/db';
 import { UserModel } from '@/infrastructure/db/models';
 import { auth } from '@/lib/auth';
 import { HistoryService } from '@/services/history.service';
+import { takeBudget } from '@/infrastructure/external/llm.client';
 import { attributeFeedback } from '@/services/llm-features.service';
 import { after, NextRequest, NextResponse } from 'next/server';
 
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
       const allGenres = validated.genreIds || [];
       const userId = user._id.toString();
       // A note narrows the genres the signal lands on; the LLM call must not delay the response.
-      after(() => (note && allGenres.length > 0 ? attributeFeedback(note, allGenres) : Promise.resolve(null))
+      after(() => (note && allGenres.length > 0 && takeBudget(`feedback:${userId}`, 20) ? attributeFeedback(note, allGenres) : Promise.resolve(null))
         .then((narrowed) => PreferenceWeightsService.updateWeights({
           userId,
           action: validated.action,
