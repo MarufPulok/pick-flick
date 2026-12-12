@@ -93,6 +93,8 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
   const { toggleWatchlist, isPending: savePending } = useWatchlist();
   const saved = useIsInWatchlist(pick?.tmdbId ?? 0, pick?.contentType ?? 'MOVIE');
   const requestId = useRef(0);
+  const lovedRef = useRef<HTMLButtonElement>(null);
+  const filtersTouched = useRef(false);
   // Next pick, fetched in the background so "Not tonight" lands instantly.
   const next = useRef<{ body: string; data: Recommendation } | null>(null);
 
@@ -245,14 +247,17 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
         <div className="flex min-w-0 max-w-155 flex-col lg:block">
           <div className="order-2 mt-6 flex items-center justify-between gap-2 lg:order-0 lg:mt-0">
             <p className="text-sm text-muted-foreground">Tonight I want</p>
-            <Button type="button" variant="quiet" size="sm" className="px-3" onClick={() => setRefineOpen((o) => !o)} aria-expanded={refineOpen}>
+            <Button type="button" variant="quiet" size="sm" className="px-3" onClick={() => {
+                if (!refineOpen && !filtersTouched.current && pick) setFilters((f) => ({ ...f, contentType: pick.contentType, language: pick.originalLanguage && LANGUAGE_NAME[pick.originalLanguage] ? pick.originalLanguage : f.language, genre: '' }));
+                setRefineOpen((o) => !o);
+              }} aria-expanded={refineOpen}>
               Refine
             </Button>
           </div>
 
           <MoodTextInput pending={moodText.isPending} onSubmit={pickFromText} />
 
-          <div className="scrollbar-hide order-3 -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 lg:order-0 lg:flex-wrap" role="group" aria-label="Tonight I want">
+          <div className="scrollbar-hide order-3 -mx-4 mt-2 flex [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] lg:[mask-image:none] gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 lg:order-0 lg:flex-wrap" role="group" aria-label="Tonight I want">
             {chips.map((chip) => (
               <button
                 key={chip.id}
@@ -261,7 +266,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
                 aria-pressed={activeChip === chip.id}
                 data-working={activeChip === chip.id && isLoading}
                 className={cn(
-                  'h-9 shrink-0 cursor-pointer rounded-full border px-4 text-sm transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] data-[working=true]:animate-lamp',
+                  'h-11 shrink-0 cursor-pointer rounded-full sm:h-9 border px-4 text-sm transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] data-[working=true]:animate-lamp',
                   activeChip === chip.id
                     ? 'border-accent bg-accent font-medium text-accent-foreground'
                     : 'border-border text-foreground hover:bg-foreground/6'
@@ -273,7 +278,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
           </div>
 
           {refineOpen && (
-            <div className="order-4 mt-5 grid gap-3 rounded-md border border-border p-4 transition-[opacity,translate] duration-200 starting:-translate-y-1 starting:opacity-0 sm:grid-cols-2 lg:order-0">
+            <div onChange={() => { filtersTouched.current = true; }} className="order-4 mt-5 grid gap-3 rounded-md border border-border p-4 transition-[opacity,translate] duration-200 starting:-translate-y-1 starting:opacity-0 sm:grid-cols-2 lg:order-0">
               <Select label="Type" value={filters.contentType} onChange={(v) => setFilters((f) => ({ ...f, contentType: v, genre: '', language: v === 'ANIME' ? 'ja' : f.language }))}>
                 {CONTENT_TYPES.map((t) => (
                   <option key={t} value={t}>{t === 'MOVIE' ? 'Movie' : t === 'SERIES' ? 'Series' : 'Anime'}</option>
@@ -330,7 +335,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
                   {pick.trailerUrl && (
                     <>
                       {' · '}
-                      <button type="button" onClick={() => setShowTrailer(true)} className="cursor-pointer underline decoration-border underline-offset-4 hover:text-foreground">
+                      <button type="button" onClick={() => setShowTrailer(true)} className="-my-3 cursor-pointer py-3 underline decoration-border underline-offset-4 hover:text-foreground">
                         Trailer
                       </button>
                     </>
@@ -351,20 +356,20 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
                 </div>
 
                 <div className="mt-5 flex flex-wrap items-center gap-3 lg:mt-6">
-                  <Button variant="icon" aria-label={saved ? 'Remove from watchlist' : 'Save to watchlist'} data-on={saved} aria-busy={savePending}
+                  <Button variant="icon" className="size-11" aria-label={saved ? 'Remove from watchlist' : 'Save to watchlist'} data-on={saved} aria-busy={savePending}
                     onClick={() => toggleWatchlist({ tmdbId: pick.tmdbId, contentType: pick.contentType, title: pick.title, posterPath: pick.posterUrl ?? undefined, rating: pick.rating ?? undefined, releaseDate: pick.releaseDate }, saved)}>
                     {saved ? <BookmarkCheck className="size-4" strokeWidth={1.5} /> : <Bookmark className="size-4" strokeWidth={1.5} />}
                   </Button>
-                  <Button variant="icon" aria-label="Like" aria-busy={isRecording} onClick={() => act('LIKED')}>
+                  <Button variant="icon" className="size-11" aria-label="Like" aria-busy={isRecording} onClick={() => act('LIKED')}>
                     <ThumbsUp className={cn('size-4', stamp === `${pick.tmdbId}:LIKED` && 'animate-stamp')} strokeWidth={1.5} onAnimationEnd={() => setStamp(null)} />
                   </Button>
-                  <Button variant="icon" aria-label="Dislike and skip" aria-busy={isRecording} onClick={() => act('DISLIKED')}>
+                  <Button variant="icon" className="size-11" aria-label="Dislike and skip" aria-busy={isRecording} onClick={() => act('DISLIKED')}>
                     <ThumbsDown className={cn('size-4', stamp === `${pick.tmdbId}:DISLIKED` && 'animate-stamp')} strokeWidth={1.5} onAnimationEnd={() => setStamp(null)} />
                   </Button>
-                  <Button variant="icon" aria-label="Never show this again" aria-busy={isRecording} onClick={() => act('BLACKLISTED')}>
+                  <Button variant="icon" className="size-11" aria-label="Never show this again" aria-busy={isRecording} onClick={() => act('BLACKLISTED')}>
                     <Ban className={cn('size-4', stamp === `${pick.tmdbId}:BLACKLISTED` && 'animate-stamp')} strokeWidth={1.5} onAnimationEnd={() => setStamp(null)} />
                   </Button>
-                  <Button variant="icon" aria-label="Already seen it" disabled={isRecording} onClick={() => setShowSeen(true)}>
+                  <Button variant="icon" className="size-11" aria-label="Already seen it" disabled={isRecording} onClick={() => setShowSeen(true)}>
                     <Eye className="size-4" strokeWidth={1.5} />
                   </Button>
                   {pick.watchProviders?.flatrate?.length ? (
@@ -408,11 +413,11 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
       </Dialog>
 
       <Dialog open={showSeen} onOpenChange={setShowSeen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-sm" onOpenAutoFocus={(e) => { e.preventDefault(); lovedRef.current?.focus(); }}>
           <DialogTitle className="font-display text-xl font-semibold">Seen it. How was it?</DialogTitle>
           <p className="text-sm text-muted-foreground">Your answer shapes what comes next.</p>
           <div className="mt-2 flex gap-3">
-            <Button variant="play" className="flex-1" onClick={() => { act('LIKED'); generate(textOpts ?? chipOpts(activeChip)); }}>Loved it</Button>
+            <Button ref={lovedRef} variant="play" className="flex-1" onClick={() => { act('LIKED'); generate(textOpts ?? chipOpts(activeChip)); }}>Loved it</Button>
             <Button variant="ghost" className="flex-1" onClick={() => act('DISLIKED')}>Not for me</Button>
           </div>
           <button type="button" onClick={() => act('WATCHED')} className="mt-1 cursor-pointer text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">

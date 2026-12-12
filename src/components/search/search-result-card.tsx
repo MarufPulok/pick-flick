@@ -54,22 +54,24 @@ function AuthedActions({ result, contentType }: { result: SearchResultItem; cont
       <Button
         variant="ghost"
         size="none"
-        className="h-8 flex-1 px-2 text-xs"
+        className="h-8 px-2 text-xs [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11 sm:[@media(hover:none)]:min-w-0 sm:flex-1"
+        aria-label={saved ? `${result.title} is in watchlist` : `Add ${result.title} to watchlist`}
         disabled={saved || isPending}
         onClick={() => addToWatchlist(payload)}
       >
         {saved ? <Check className="size-3.5" strokeWidth={1.5} /> : <Plus className="size-3.5" strokeWidth={1.5} />}
-        {saved ? "In watchlist" : "Watchlist"}
+        <span className="sr-only sm:not-sr-only">{saved ? "In watchlist" : "Watchlist"}</span>
       </Button>
       <Button
         variant="ghost"
         size="none"
-        className="h-8 px-2 text-xs"
+        className="h-8 px-2 text-xs [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11 sm:[@media(hover:none)]:min-w-0"
+        aria-label={`Mark ${result.title} as seen`}
         disabled={recording}
         onClick={() => recordAction({ ...payload, action: "WATCHED", genreIds: result.genreIds })}
       >
         <Eye className="size-3.5" strokeWidth={1.5} />
-        Seen
+        <span className="sr-only sm:not-sr-only">Seen</span>
       </Button>
     </>
   );
@@ -116,7 +118,7 @@ export function SearchResultCard({ result }: SearchResultCardProps) {
   const href = `/dashboard?watch=${result.tmdbId}&type=${result.contentType}&title=${encodeURIComponent(result.title)}${posterPath ? `&poster=${encodeURIComponent(posterPath)}` : ""}`;
 
   return (
-    <div className="group">
+    <div className="group min-w-0">
       <Link href={href} className="block">
         <LinkBody>
         <div className="relative aspect-2/3 overflow-hidden rounded-md border border-border bg-surface transition-[border-color,transform] duration-150 group-hover:border-foreground/40 group-active:scale-[0.98]">
@@ -140,9 +142,9 @@ export function SearchResultCard({ result }: SearchResultCardProps) {
       </Link>
       {/* Hidden until hover/focus on pointer devices; always visible on touch */}
       <div className="mt-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-        <Link href={href} className={cn(buttonVariants({ variant: "ghost", size: "none" }), "h-8 px-2 text-xs")}>
+        <Link href={href} className={cn(buttonVariants({ variant: "ghost", size: "none" }), "h-8 px-2 text-xs [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11 sm:[@media(hover:none)]:min-w-0")} aria-label={`Play ${result.title}`}>
           <Play className="size-3.5" strokeWidth={1.5} />
-          Play
+          <span className="sr-only sm:not-sr-only">Play</span>
         </Link>
         {status === "authenticated" && result.contentType && (
           <AuthedActions result={result} contentType={result.contentType} />

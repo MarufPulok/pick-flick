@@ -73,7 +73,7 @@ export function ContinueWatchingSection() {
                 }}
                 disabled={removing}
                 aria-label={`Remove ${item.title} from continue watching`}
-                className="absolute right-1.5 top-1.5 flex size-7 cursor-pointer items-center justify-center rounded-full bg-background/80 text-foreground opacity-0 transition-opacity hover:bg-background focus-visible:opacity-100 group-hover:opacity-100"
+                className="absolute right-1.5 top-1.5 flex size-7 cursor-pointer before:absolute before:-inset-2 before:content-[''] items-center justify-center rounded-full bg-background/80 text-foreground opacity-0 transition-opacity hover:bg-background focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
               >
                 <X className="size-3.5" strokeWidth={1.5} />
               </button>
