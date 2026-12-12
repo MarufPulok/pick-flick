@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
       page,
       filterTypes,
       minRating,
+      userKey: session.user.email,
     });
 
     return NextResponse.json(response);

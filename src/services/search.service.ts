@@ -6,6 +6,7 @@
 
 import { ContentType } from '@/dtos/common.dto';
 import { titleLookupCache } from '@/lib/cache';
+import { takeBudget } from '@/infrastructure/external/llm.client';
 import { describeToTitles } from '@/services/llm-features.service';
 import {
     tmdbClient,
@@ -47,6 +48,8 @@ interface SearchOptions {
   page?: number;
   filterTypes?: ('movie' | 'tv' | 'person')[];
   minRating?: number;
+  /** Signed-in user key for the per-user LLM budget; the LLM fallback runs only when set. */
+  userKey?: string;
 }
 
 /**
@@ -61,7 +64,7 @@ export class SearchService {
    * Search across all content types
    */
   static async search(query: string, options: SearchOptions = {}): Promise<SearchResponse> {
-    const { page = 1, filterTypes, minRating = 0 } = options;
+    const { page = 1, filterTypes, minRating = 0, userKey } = options;
 
     if (!query || query.trim().length === 0) {
       return {
@@ -100,9 +103,9 @@ export class SearchService {
       });
 
       // Vague description with few hits: let the LLM guess titles, verified through TMDB.
-      if (page === 1 && !filterTypes && results.length < 3 && query.trim().split(/\s+/).length >= 3) {
+      if (userKey && page === 1 && !filterTypes && results.length < 3 && query.trim().split(/\s+/).length >= 3) {
         const seen = new Set(results.map(r => `${r.type}:${r.tmdbId}`));
-        for (const extra of await this.searchByDescription(query.trim())) {
+        for (const extra of await this.searchByDescription(query.trim(), userKey)) {
           const key = `${extra.type}:${extra.tmdbId}`;
           if (!seen.has(key) && (extra.rating >= minRating)) {
             seen.add(key);
@@ -130,11 +133,15 @@ export class SearchService {
     }
   }
 
-  private static async searchByDescription(query: string): Promise<SearchResultItem[]> {
+  private static async searchByDescription(query: string, userKey: string): Promise<SearchResultItem[]> {
     const cacheKey = query.toLowerCase().replace(/\s+/g, ' ');
-    let titles = titleLookupCache.get(cacheKey) as string[] | undefined;
+    let titles = titleLookupCache.get(cacheKey) as string[] | null | undefined;
     if (!titles) {
+      // Per-user cap so one account can't spend the shared daily search budget.
+      if (!takeBudget(`search:${userKey}`, 30)) return [];
       titles = await describeToTitles(query);
+      // Cache only real answers: a failure or spent budget must not blank the query for a day.
+      if (!titles) return [];
       titleLookupCache.set(cacheKey, titles, 24 * 60 * 60 * 1000);
     }
     const found = await Promise.all(

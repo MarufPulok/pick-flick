@@ -71,9 +71,9 @@ Every signal updates `PreferenceWeightsModel` (per-user genre/language/contentTy
 
 `askJson({ feature, prompt, schema, dailyLimit })` is the only way to call an LLM: Vercel AI SDK structured output, provider chain Gemini (`gemini-flash-lite-latest`) then Groq (`openai/gpt-oss-20b`) then OpenRouter (`google/gemma-4-31b-it:free`), 2.5s per provider, no retries. It returns `null` on total failure, missing keys, or a spent in-memory daily budget (per feature key, resets on restart); `takeBudget` is reused by routes for per-user limits. Every caller has a non-LLM fallback, and every LLM output is whitelisted to known ids before use. The LLM never touches the engine; it only translates text into existing request fields:
 - Mood text: `POST /api/mood-text` (session, 30/user/day, 300/day global), keyword fallback.
-- Search: `SearchService.search` asks `describeToTitles` when TMDB returns fewer than 3 results for a 3+ word query; each title is resolved through TMDB search and kept only on an exact (normalized) title match, so invented titles drop out (200/day global; signed-in users only).
+- Search: `SearchService.search` asks `describeToTitles` when TMDB returns fewer than 3 results for a 3+ word query; each title is resolved through TMDB search and kept only on an exact (normalized) title match, so invented titles drop out (signed-in users only, 30/user/day, 200/day global; only real LLM answers are cached).
 - Onboarding: `POST /api/profile/parse-text` prefills the steps from one sentence (`TasteTextStep`, skippable first step); it never saves.
-- Feedback: an optional note in the "Seen it" dialog narrows the genres `updateWeights` touches (`attributeFeedback`, `POST /api/history`); the note is not stored.
+- Feedback: an optional note in the "Seen it" dialog narrows the genres `updateWeights` touches (`attributeFeedback`, `POST /api/history`, 20/user/day, 100/day global); the note is not stored.
 Prompts carry typed text, title metadata and genre names only: free tiers may train on them.
 
 ### Caching (`src/lib/cache.ts`)
