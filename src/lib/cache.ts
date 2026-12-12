@@ -8,6 +8,8 @@
  * - Watch provider data (rarely changes)
  */
 
+import type { MoodTextResDto } from '@/dtos';
+
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
@@ -249,6 +251,9 @@ export const trendingCache = new TTLCache<unknown>({ maxSize: 50, name: 'trendin
 export const recommendationsCache = new TTLCache<unknown>({ maxSize: 300, name: 'recommendations' });
 /** LLM description-to-titles lookups for search, keyed by normalized query. */
 export const titleLookupCache = new TTLCache<unknown>({ maxSize: 200, name: 'titleLookup' });
+
+// LLM mood-text answers (normalized text -> genres/languages/keywordIds)
+export const moodTextCache = new TTLCache<MoodTextResDto>({ maxSize: 500, name: 'moodText' });
 /** Per-user picks served recently (key -> when/type/primary genre), so the hero rotates and diversity can decay. */
 export const servedCache = new TTLCache<Map<string, { at: number; type: string; genre?: string }>>({ maxSize: 1000, name: 'served' });
 
@@ -266,6 +271,7 @@ export function getAllCacheStats() {
     trendingCache,
     recommendationsCache,
     titleLookupCache,
+    moodTextCache,
   ];
 
   const stats = caches.map(cache => cache.getStats());
@@ -301,5 +307,6 @@ export function clearAllCaches(): void {
   trendingCache.clear();
   recommendationsCache.clear();
   titleLookupCache.clear();
+  moodTextCache.clear();
 }
 

@@ -34,9 +34,19 @@ export const GenerateRecommendationReqSchema = z.object({
   languages: z.array(z.string().min(2).max(5)).optional(),
 
   /**
-   * SMART mode only (typed mood): TMDB keyword id for a theme such as "time travel"
+   * SMART mode only (typed mood): TMDB keyword ids for a theme or vibe, matched with OR
    */
-  keyword: z.number().int().positive().optional(),
+  keywords: z.array(z.number().int().positive()).max(4).optional(),
+
+  /**
+   * SMART mode only (typed mood): suggested titles added as candidates (still filtered by languages and history)
+   */
+  titles: z.array(z.object({ tmdbId: z.number().int().positive(), media: z.enum(['movie', 'tv']) })).max(8).optional(),
+
+  /**
+   * SMART mode only (typed mood): formats the text named; replace the profile's content types
+   */
+  types: z.array(ContentTypeSchema).max(3).optional(),
 
   /**
    * SMART mode only (typed mood): every genre must match (AND) and the query never relaxes to unfiltered

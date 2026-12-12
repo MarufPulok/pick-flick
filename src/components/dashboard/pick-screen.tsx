@@ -17,6 +17,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { ContentType } from '@/dtos';
 import { MoodTextInput } from './mood-text-input';
 import { StreamPlayer } from './stream-player';
 
@@ -82,7 +83,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
   const [showTrailer, setShowTrailer] = useState(false);
   const [showSeen, setShowSeen] = useState(false);
   // Typed mood stays the active filter for follow-ups, like an active chip.
-  const [textOpts, setTextOpts] = useState<{ genres: string[]; languages: string[]; keyword?: number; matchAll: true } | null>(null);
+  const [textOpts, setTextOpts] = useState<{ genres: string[]; languages: string[]; keywords: number[]; titles: { tmdbId: number; media: 'movie' | 'tv' }[]; types: ContentType[]; matchAll: true } | null>(null);
   const moodText = useMoodText();
   // The outgoing backdrop stays under the incoming one, so the room never goes bare between picks.
   const [prevBackdrop, setPrevBackdrop] = useState<string | null>(null);
@@ -106,7 +107,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
   };
 
   const generate = useCallback(
-    async (opts: { genres?: string[]; languages?: string[]; keyword?: number; matchAll?: boolean; mode?: Mode } = {}) => {
+    async (opts: { genres?: string[]; languages?: string[]; keywords?: number[]; titles?: { tmdbId: number; media: 'movie' | 'tv' }[]; types?: ContentType[]; matchAll?: boolean; mode?: Mode } = {}) => {
       const id = ++requestId.current;
       setIsLoading(true);
       setError(null);
@@ -123,7 +124,7 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
               language: filters.language,
               minRating: RATING_TIERS[filters.rating].min,
             }
-          : { mode: 'SMART', genres: opts.genres, languages: opts.languages, keyword: opts.keyword, matchAll: opts.matchAll }
+          : { mode: 'SMART', genres: opts.genres, languages: opts.languages, keywords: opts.keywords, titles: opts.titles, types: opts.types, matchAll: opts.matchAll }
       );
       try {
         const ready = next.current;
@@ -177,9 +178,9 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
 
   const pickFromText = (text: string) => {
     moodText.mutate(text, {
-      onSuccess: ({ genres, languages, keywordId }) => {
-        const opts = genres.length || languages.length || keywordId
-          ? { genres, languages, keyword: keywordId ?? undefined, matchAll: true as const }
+      onSuccess: ({ genres, languages, types, keywordIds, titles }) => {
+        const opts = genres.length || languages.length || keywordIds.length || titles.length
+          ? { genres, languages, types, keywords: keywordIds, titles, matchAll: true as const }
           : null;
         // Nothing understood: say so instead of serving an unrelated profile pick.
         if (!opts) return void toast("Couldn't match that. Try a genre, language or theme, like \"time travel\".");
