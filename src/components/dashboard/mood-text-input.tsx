@@ -28,7 +28,7 @@ export function MoodTextInput({ pending, onSubmit }: { pending: boolean; onSubmi
         maxLength={200}
         disabled={pending}
         enterKeyHint="go"
-        placeholder="Or say it: cozy, Korean, like Paddington"
+        placeholder="Or say it: cozy, Korean, funny"
         className="h-12 w-full rounded-md border border-border bg-transparent pl-4 pr-14 text-base text-foreground caret-accent outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-accent focus:ring-3 focus:ring-accent/35 disabled:opacity-50"
       />
       <Button
@@ -38,7 +38,7 @@ export function MoodTextInput({ pending, onSubmit }: { pending: boolean; onSubmi
         aria-label="Find a pick for this mood"
         aria-busy={pending}
         disabled={!ready}
-        className="absolute right-1.5 top-1.5 size-9"
+        className="absolute right-0.5 top-0.5 size-11 sm:right-1.5 sm:top-1.5 sm:size-9"
       >
         <ArrowRight className="size-4" aria-hidden />
       </Button>

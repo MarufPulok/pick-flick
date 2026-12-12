@@ -73,10 +73,6 @@ export const RecordActionReqSchema = z.object({
    */
   originalLanguage: z.string().optional(),
 
-  /**
-   * Free-text reason (optional). Used only to narrow preference learning; never stored.
-   */
-  note: z.string().trim().max(200).optional(),
 });
 
 export type RecordActionReqDto = z.infer<typeof RecordActionReqSchema>;

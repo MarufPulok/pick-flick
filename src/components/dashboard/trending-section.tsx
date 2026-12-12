@@ -21,8 +21,8 @@ export function TrendingSection({ limit = 12 }: { limit?: number }) {
 
   return (
     <section>
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="font-display text-lg font-semibold">Trending today</h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="whitespace-nowrap font-display text-lg font-semibold">Trending today</h2>
         <div className="flex gap-1 rounded-md border border-border p-1" role="tablist" aria-label="Trending type">
           {TYPES.map((t) => (
             <button

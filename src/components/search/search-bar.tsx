@@ -196,6 +196,7 @@ export function SearchBar({
           onFocus={() => setIsFocused(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
+          aria-label={placeholder}
           autoFocus={autoFocus}
           aria-busy={isLoading}
           className="h-12 w-full rounded-md border border-border bg-transparent pl-12 pr-12 text-foreground placeholder:text-muted-foreground focus-visible:border-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/35"

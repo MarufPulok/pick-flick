@@ -166,11 +166,12 @@ export default function HistoryPage() {
             </ul>
 
             {totalPages > 1 && (
-              <div className="mt-10 flex items-center justify-center gap-3">
-                <Button variant="ghost" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>
+              <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+                <Button variant="ghost" size="sm" className="[@media(hover:none)]:h-11" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>
                   Previous
                 </Button>
-                <div className="flex items-center gap-1">
+                <span className="text-sm text-muted-foreground sm:hidden">Page {page} of {totalPages}</span>
+                <div className="hidden items-center gap-1 sm:flex">
                   {Array.from({ length: Math.min(5, totalPages) }, (_, i) => i + 1).map((pageNum) => (
                     <Button
                       key={pageNum}
@@ -198,7 +199,7 @@ export default function HistoryPage() {
                     </>
                   )}
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
+                <Button variant="ghost" size="sm" className="[@media(hover:none)]:h-11" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
                   Next
                 </Button>
               </div>

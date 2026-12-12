@@ -61,6 +61,15 @@ function SearchContent() {
     enabled: query.length >= 2,
   });
 
+  const [slow, setSlow] = useState(false);
+  // Mirrors SearchService: the LLM fallback runs only on page 1, unfiltered, 3+ words.
+  const describing = isFetching && page === 1 && filterTypes.length === 0 && query.trim().split(/\s+/).length >= 3;
+  useEffect(() => {
+    if (!describing) return;
+    const t = setTimeout(() => setSlow(true), 1200);
+    return () => { clearTimeout(t); setSlow(false); };
+  }, [describing]);
+
   const handleSearch = useCallback((newQuery: string) => {
     setQuery(newQuery);
     setPage(1);
@@ -84,6 +93,7 @@ function SearchContent() {
 
   return (
     <div className="mx-auto max-w-330 px-4 pb-24 pt-24 transition-opacity duration-300 starting:opacity-0 sm:px-6 lg:px-15">
+      <h1 className="sr-only">Search</h1>
       <SearchBar
         placeholder="What are you looking for?"
         defaultValue={initialQuery}
@@ -97,7 +107,24 @@ function SearchContent() {
         showAutocomplete={false}
       />
 
+      <p aria-live="polite" className="mt-2 text-sm text-muted-foreground">
+        {slow && describing ? 'Searching by description…' : ''}
+      </p>
+
+      {query.length >= 2 && (
       <div className="mt-4 flex w-fit gap-1 rounded-md border border-border p-1" role="group" aria-label="Filter results">
+        <button
+          onClick={() => { setFilterTypes([]); setPage(1); }}
+          aria-pressed={filterTypes.length === 0}
+          className={cn(
+            'h-7 cursor-pointer rounded-sm px-3 text-xs transition-colors [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11',
+            filterTypes.length === 0
+              ? 'bg-foreground/10 text-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          All
+        </button>
         {[
           { type: 'movie' as const, label: 'Movies' },
           { type: 'tv' as const, label: 'TV Shows' },
@@ -108,7 +135,7 @@ function SearchContent() {
             onClick={() => toggleFilter(type)}
             aria-pressed={filterTypes.includes(type)}
             className={cn(
-              'h-7 cursor-pointer rounded-sm px-3 text-xs transition-colors',
+              'h-7 cursor-pointer rounded-sm px-3 text-xs transition-colors [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11',
               filterTypes.includes(type)
                 ? 'bg-foreground/10 text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
@@ -118,6 +145,7 @@ function SearchContent() {
           </button>
         ))}
       </div>
+      )}
 
       <div className="mt-8">
         {query.length < 2 ? (
