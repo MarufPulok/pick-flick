@@ -6,7 +6,9 @@ import {
   LanguageStep,
   ProgressIndicator,
   StepNavigation,
+  TasteTextStep,
 } from '@/components/onboarding';
+import type { TasteTextResDto } from '@/dtos';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -20,7 +22,7 @@ export default function OnboardingPage() {
   const router = useRouter();
   const { status } = useSession();
   
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0); // 0 = optional prefill sentence, 1..TOTAL_STEPS = the real steps
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditMode, setIsEditMode] = useState(false);
@@ -49,6 +51,7 @@ export default function OnboardingPage() {
           setSelectedLanguages(data.profile.languages);
           setMinRating(data.profile.minRating);
           setIsEditMode(true);
+          setStep(1);
         }
       }
     } catch (error) {
@@ -100,6 +103,20 @@ export default function OnboardingPage() {
         : [...prev, langCode]
     );
   }, [contentTypes, selectedLanguages]);
+
+  // Prefill from the sentence: replace only what was parsed; the user confirms on the next steps.
+  const handleParsed = useCallback((r: TasteTextResDto) => {
+    if (r.contentTypes.length) setContentTypes(r.contentTypes);
+    // Anime-only shows anime tags, not these genres; prefilling would hide yet submit them.
+    const animeOnly = r.contentTypes.length === 1 && r.contentTypes[0] === 'ANIME';
+    if (r.genres.length && !animeOnly) setSelectedGenres(r.genres);
+    if (r.languages.length || r.contentTypes.includes('ANIME')) {
+      // Anime-only profile keeps Japanese, same as toggling ANIME by hand.
+      const langs = r.languages.length ? r.languages : selectedLanguages;
+      setSelectedLanguages(r.contentTypes.includes('ANIME') && !langs.includes('ja') ? [...langs, 'ja'] : langs);
+    }
+    setStep(1);
+  }, [selectedLanguages]);
 
   // Navigation
   const handleNext = useCallback(() => {
@@ -163,6 +180,8 @@ export default function OnboardingPage() {
         <ProgressIndicator currentStep={step} totalSteps={TOTAL_STEPS} />
 
         <div key={step} className="reel-swap mt-10">
+          {step === 0 && <TasteTextStep onParsed={handleParsed} onSkip={() => setStep(1)} />}
+
           {step === 1 && <ContentTypeStep selected={contentTypes} onToggle={toggleContentType} />}
 
           {step === 2 && (
@@ -180,6 +199,7 @@ export default function OnboardingPage() {
           )}
         </div>
 
+        {step > 0 && (
         <StepNavigation
           currentStep={step}
           totalSteps={TOTAL_STEPS}
@@ -189,6 +209,7 @@ export default function OnboardingPage() {
           onNext={handleNext}
           onSubmit={handleSubmit}
         />
+        )}
       </div>
     </div>
   );

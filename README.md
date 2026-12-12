@@ -67,8 +67,10 @@ TMDB_ACCESS_TOKEN=your-tmdb-access-token
 # Application
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 
-# AI Features (Optional - enables mood analysis)
-BYTEZ_API_KEY=your-bytez-api-key
+# LLM features (each optional; without keys every feature falls back to rules)
+GOOGLE_GENERATIVE_AI_API_KEY=your-gemini-key
+GROQ_API_KEY=your-groq-key
+OPENROUTER_API_KEY=your-openrouter-key
 
 # Auth (BetterAuth)
 BETTER_AUTH_SECRET=your-random-secret-here
@@ -101,7 +103,7 @@ Open [http://localhost:3000](http://localhost:3000) to see the app.
 | **Auth** | NextAuth.js (Google OAuth) |
 | **API** | TMDB (The Movie Database) |
 | **State** | React Query (TanStack) |
-| **AI** | Bytez (Optional - Mood Analysis) |
+| **AI** | Vercel AI SDK: Gemini, Groq, OpenRouter free tiers (optional) |
 
 ---
 
@@ -116,7 +118,7 @@ src/
 │   │   ├── similar/       # Similar content endpoint
 │   │   ├── trending/      # Trending content endpoint
 │   │   ├── watchlist/     # Watchlist endpoints
-│   │   └── mood-analyze/  # AI mood analysis
+│   │   └── mood-text/     # Typed mood to genres/languages
 │   ├── dashboard/         # Main recommendation page
 │   ├── history/           # Watch history page
 │   ├── search/            # Search results page
@@ -132,7 +134,7 @@ src/
 ├── hooks/                 # Custom React hooks
 ├── infrastructure/
 │   ├── db/               # MongoDB models & connection
-│   └── external/         # TMDB API client, Bytez client
+│   └── external/         # TMDB API client, LLM client
 ├── lib/                   # Auth & utilities
 └── services/              # Business logic
     ├── history.service.ts
@@ -188,7 +190,8 @@ The system tries these strategies in order until one succeeds:
 | `/api/trending` | GET | Trending content by region |
 | `/api/watchlist` | GET/POST/DELETE | Manage watchlist |
 | `/api/history` | GET/POST | View/record history |
-| `/api/mood-analyze` | GET/POST | AI mood analysis |
+| `/api/mood-text` | POST | Typed mood to genres/languages |
+| `/api/profile/parse-text` | POST | Onboarding prefill from one sentence |
 | `/api/stats` | GET | User statistics |
 | `/api/cache-stats` | GET | Cache performance stats |
 
@@ -205,7 +208,7 @@ This project is for educational and personal use. TMDB API usage subject to thei
 - [TMDB](https://www.themoviedb.org) for the amazing movie database API
 - [shadcn/ui](https://ui.shadcn.com) for beautiful UI components
 - [Vercel](https://vercel.com) for Next.js and hosting
-- [Bytez](https://bytez.com) for AI capabilities
+- [Vercel AI SDK](https://ai-sdk.dev) for the LLM layer
 
 ---
 

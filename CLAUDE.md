@@ -26,7 +26,7 @@ Required variables:
 - `TMDB_API_KEY` + `TMDB_ACCESS_TOKEN` — from themoviedb.org
 - `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` — for OAuth
 - `BETTER_AUTH_SECRET` — random secret for session signing (name is historical; auth is NextAuth, not BetterAuth)
-- `BYTEZ_API_KEY` — optional; disables AI mood analysis if absent
+- `GOOGLE_GENERATIVE_AI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` — each optional; the LLM chain skips providers without a key, and with none set every LLM feature uses its non-LLM fallback
 
 ## Architecture
 
@@ -37,10 +37,10 @@ Required variables:
 | Layer | Path | Purpose |
 |-------|------|---------|
 | Config | `src/config/` | App constants, env access, genre/language definitions, URL builders. All env vars go through `serverEnv`/`clientEnv` from `env.config.ts`. |
-| Infrastructure | `src/infrastructure/db/` | Mongoose models + connection. `src/infrastructure/external/` has the TMDB and Bytez HTTP clients. |
+| Infrastructure | `src/infrastructure/db/` | Mongoose models + connection. `src/infrastructure/external/` has the TMDB client and the LLM client (`llm.client.ts`). |
 | Services | `src/services/` | All business logic. API routes delegate here. |
 | DTOs | `src/dtos/` | Zod schemas for request/response validation. Import from `@/dtos`. |
-| Lib | `src/lib/` | Auth config, TTL cache, mood analysis, streaming URL builders, time-context logic, client-side state helpers. |
+| Lib | `src/lib/` | Auth config, TTL cache, mood-text and taste-text parsing, streaming URL builders, time-context logic, client-side state helpers. |
 | Hooks | `src/hooks/` | React Query wrappers over the internal API routes. |
 | Components | `src/components/` | Feature-grouped (`dashboard/`, `search/`, `onboarding/`) plus shadcn/ui primitives in `ui/`. |
 
@@ -57,7 +57,7 @@ Two modes.
 4. *Score within type*: profile genre match + learned genre weights, language weight, rating shrunk toward 6.5 by vote count. Seed pool wins 40% of nights when it holds at least 5 candidates.
 5. *Sample*: softmax (T 0.3) over the top 20 after min-max normalizing, probabilities × the same diversity decay by primary genre (k over the last 10 served picks). Picks served to that user in the last 6 hours are excluded (`servedCache`, in-memory Map with type and genre, newest 100).
 
-Mood chips (`genres` and/or `languages` on a SMART request) replace profile genres/languages and skip seeds. The chip row itself comes from `GET /api/mood-chips?hour=&day=` (`src/lib/mood-chips.ts`): three base moods, one chip for the hour, up to two learned chips ("More Thriller", "Korean night") from weights of 60 or more (three positive signals), rotating daily through the top three, then Surprise me. There is no free-text mood input.
+Mood chips (`genres` and/or `languages` on a SMART request) replace profile genres/languages and skip seeds; mood languages without `ja` also drop the ANIME lane (anime is always Japanese). The chip row itself comes from `GET /api/mood-chips?hour=&day=` (`src/lib/mood-chips.ts`): three base moods, one chip for the hour, up to two learned chips ("More Thriller", "Korean night") from weights of 60 or more (three positive signals), rotating daily through the top three, then Surprise me. Typed mood text (`MoodTextInput` above the chips, `POST /api/mood-text`, `parseMoodText` in `src/lib/mood-text.ts`) resolves to the same `genres`/`languages` fields, so it takes the chip path.
 
 `loadSmartContext` (`src/services/smart-context.service.ts`) loads profile, exclusions, weights and seeds once (`Promise.allSettled`, safe defaults, never 500s on one failed query) and derives `recentTypes`/`recentGenres` from served picks; both the hero route and `GET /api/feed` use it. The feed (`generateSmartFeed`) returns 12 picks, lanes per content type interleaved, seeds capped at 40% per lane and taken round-robin by seed, greedy within a lane by normalized score × diversity decay (same genre or seed already placed); rendered by `ForYouSection` on the dashboard, which hides the current hero. Both routes record impressions (`ImpressionService`) and diversity stats (`src/lib/diversity-stats.ts`, aggregated at `/api/cache-stats` under `diversity`). SMART never dead-ends on a missing taste profile: the route falls back to whatever onboarding saved, then MOVIE+SERIES / English / rating ≥ 6.5, returning `profileComplete: false`. The route also fetches TMDB details for `runtime`, cached in `detailsCache`. The pick screen prefetches the next pick so "Not tonight" is instant. A prefetch request carries `prefetch: true` and is marked served but is not an impression; when the client shows it, the next prefetch reports it as `shown` and the impression is recorded then. FILTERED (Refine) picks never touch the served map.
 
@@ -67,15 +67,24 @@ Every signal updates `PreferenceWeightsModel` (per-user genre/language/contentTy
 
 `getWeights` blends the decayed weights with empirical rates from the `impressions` collection (hero 1, feed 0.25, 120-day TTL): hit rate per key with a Beta prior at the user's global rate × 10 pseudo-impressions, mapped to `50 × rate / globalRate`, blended by evidence (α ≤ 0.5; keys under 5 impressions unchanged). Rates are cached 5 min per user. Learned mood chips read the decayed weights without the blend (`{ empirical: false }`). "Seen it" on the pick opens a modal: Loved it → LIKED, Not for me → DISLIKED, otherwise WATCHED.
 
+### LLM layer (`src/infrastructure/external/llm.client.ts`)
+
+`askJson({ feature, prompt, schema, dailyLimit })` is the only way to call an LLM: Vercel AI SDK structured output, provider chain Gemini (`gemini-flash-lite-latest`) then Groq (`openai/gpt-oss-20b`) then OpenRouter (`google/gemma-4-31b-it:free`), 2.5s per provider, no retries. It returns `null` on total failure, missing keys, or a spent in-memory daily budget (per feature key, resets on restart); `takeBudget` is reused by routes for per-user limits. Every caller has a non-LLM fallback, and every LLM output is whitelisted to known ids before use. The LLM never touches the engine; it only translates text into existing request fields:
+- Mood text: `POST /api/mood-text` (session, 30/user/day, 300/day global), keyword fallback.
+- Search: `SearchService.search` asks `describeToTitles` when TMDB returns fewer than 3 results for a 3+ word query; each title is resolved through TMDB search and kept only on an exact (normalized) title match, so invented titles drop out (200/day global; signed-in users only).
+- Onboarding: `POST /api/profile/parse-text` prefills the steps from one sentence (`TasteTextStep`, skippable first step); it never saves.
+- Feedback: an optional note in the "Seen it" dialog narrows the genres `updateWeights` touches (`attributeFeedback`, `POST /api/history`); the note is not stored.
+Prompts carry typed text, title metadata and genre names only: free tiers may train on them.
+
 ### Caching (`src/lib/cache.ts`)
 
-In-memory `TTLCache` instances (not Redis). Global singletons: `discoverCache`, `detailsCache`, `videosCache`, `providersCache`, `similarCache`, `searchCache`, `trendingCache`, `recommendationsCache`, `servedCache`. Cache performance is exposed at `/api/cache-stats`. Cache resets on server restart.
+In-memory `TTLCache` instances (not Redis). Global singletons: `discoverCache`, `detailsCache`, `videosCache`, `providersCache`, `similarCache`, `searchCache`, `trendingCache`, `recommendationsCache`, `titleLookupCache` (LLM description-to-titles for search), `servedCache`. Cache performance is exposed at `/api/cache-stats`. Cache resets on server restart.
 
 ### Auth (`src/lib/auth.ts`)
 
 NextAuth v5 beta with Google OAuth + `MongoDBAdapter`. Sessions stored in DB (30-day expiry). After OAuth callback, redirects to `/onboarding` if `TasteProfile` is missing or `complete: false`.
 
-There is **no middleware**. Protection is per-route: user-scoped API routes (`history`, `profile`, `recommendation`, `stats`, `watchlist`) call `await auth()` and 401 on no session; `search`, `trending`, `similar`, `mood-analyze` are public. Pages gate client-side with `useSession()`. `/search` and `/watch` work for anonymous users. `/admin/*` is gated server-side in `src/app/admin/layout.tsx` via `getAdminSession()` (`src/lib/admin.ts`, emails hardcoded in `src/config/admin.config.ts`); non-admins get a 404. `/api/cache-stats` uses the same check. `POST /api/events` is public (anonymous beacons).
+There is **no middleware**. Protection is per-route: user-scoped API routes (`history`, `profile`, `recommendation`, `search`, `stats`, `watchlist`, `mood-text`) call `await auth()` and 401 on no session; `trending`, `similar` are public. Pages gate client-side with `useSession()`. `/watch` works for anonymous users; `/search` redirects them to `/login` (search can spend the LLM budget). `/admin/*` is gated server-side in `src/app/admin/layout.tsx` via `getAdminSession()` (`src/lib/admin.ts`, emails hardcoded in `src/config/admin.config.ts`); non-admins get a 404. `/api/cache-stats` uses the same check. `POST /api/events` is public (anonymous beacons).
 
 ### MongoDB Models (`src/infrastructure/db/models/`)
 
@@ -106,7 +115,7 @@ Browser-only, not persisted to MongoDB: `storage.ts` (localStorage wrapper with 
 
 ### Visual system
 
-Design tokens live in `src/app/globals.css` and are documented in `DESIGN.md` (dark-only "Projection Booth" world; amber is reserved for pressable things). Product truth is in `PRODUCT.md`. The dashboard is one surface, `src/components/dashboard/pick-screen.tsx`: mood input, chips, one pick lit by its own backdrop, Play. Mood chips and free-text keywords map to TMDB genre ids in `src/lib/mood-chips.ts`.
+Design tokens live in `src/app/globals.css` and are documented in `DESIGN.md` (dark-only "Projection Booth" world; amber is reserved for pressable things). Product truth is in `PRODUCT.md`. The dashboard is one surface, `src/components/dashboard/pick-screen.tsx`: mood input, chips, one pick lit by its own backdrop, Play. Mood chips map to TMDB genre ids in `src/lib/mood-chips.ts`; typed mood text maps through `src/lib/mood-text.ts`.
 
 ### Admin dashboard (`/admin`)
 

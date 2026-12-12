@@ -6,6 +6,7 @@ import { ANIME_GENRES, CONTENT_TYPES, GENRES, LANGUAGES, RATING_TIERS } from '@/
 import { Poster } from '@/components/ui/poster';
 import { useMoodChips } from '@/hooks/use-feed';
 import { useHistoryActions } from '@/hooks/use-history-actions';
+import { useMoodText } from '@/hooks/use-mood-text';
 import { useIsInWatchlist, useWatchlist } from '@/hooks/use-watchlist';
 import { track } from '@/lib/track';
 import { BASE_CHIPS, SURPRISE_CHIP, type MoodChip } from '@/lib/mood-chips';
@@ -15,6 +16,7 @@ import { Ban, Bookmark, BookmarkCheck, Eye, ThumbsDown, ThumbsUp } from 'lucide-
 import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MoodTextInput } from './mood-text-input';
 import { StreamPlayer } from './stream-player';
 
 export interface Recommendation {
@@ -78,6 +80,10 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
   const [showStream, setShowStream] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [showSeen, setShowSeen] = useState(false);
+  const [note, setNote] = useState('');
+  // Typed mood stays the active filter for follow-ups, like an active chip.
+  const [textOpts, setTextOpts] = useState<{ genres: string[]; languages: string[] } | null>(null);
+  const moodText = useMoodText();
   // The outgoing backdrop stays under the incoming one, so the room never goes bare between picks.
   const [prevBackdrop, setPrevBackdrop] = useState<string | null>(null);
   // Which icon toggle was just pressed, scoped to the pick so a swap never replays it.
@@ -160,15 +166,30 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
 
   const pickFromChip = (chip: MoodChip, el: HTMLElement) => {
     track({ type: 'chip', label: chip.label });
+    setTextOpts(null);
     setActiveChip(chip.id);
     setMode('SMART');
     el.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
     generate(chipOpts(chip.id));
   };
 
-  const act = (action: 'LIKED' | 'DISLIKED' | 'BLACKLISTED' | 'WATCHED' | 'SKIPPED') => {
+  const pickFromText = (text: string) => {
+    moodText.mutate(text, {
+      onSuccess: ({ genres, languages }) => {
+        const opts = genres.length || languages.length ? { genres, languages } : null;
+        track({ type: 'chip', label: 'text' });
+        setActiveChip(null);
+        setTextOpts(opts);
+        setMode('SMART');
+        generate({ ...opts, mode: 'SMART' });
+      },
+    });
+  };
+
+  const act = (action: 'LIKED' | 'DISLIKED' | 'BLACKLISTED' | 'WATCHED' | 'SKIPPED', seenNote?: string) => {
     if (!pick || isRecording) return;
     setShowSeen(false);
+    setNote('');
     setStamp(`${pick.tmdbId}:${action}`);
     recordAction({
       tmdbId: pick.tmdbId,
@@ -181,8 +202,9 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
       source: mode,
       genreIds: pick.genreIds,
       originalLanguage: pick.originalLanguage,
+      ...(seenNote?.trim() && { note: seenNote.trim() }),
     });
-    if (action !== 'LIKED') generate(chipOpts(activeChip));
+    if (action !== 'LIKED') generate(textOpts ?? chipOpts(activeChip));
   };
 
   const play = () => {
@@ -225,6 +247,8 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
               Refine
             </Button>
           </div>
+
+          <MoodTextInput pending={moodText.isPending} onSubmit={pickFromText} />
 
           <div className="scrollbar-hide order-3 -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 lg:order-0 lg:flex-wrap" role="group" aria-label="Tonight I want">
             {chips.map((chip) => (
@@ -270,11 +294,11 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
                 ))}
               </Select>
               <div className="flex items-center gap-2 sm:col-span-2">
-                <Button type="button" variant="play" size="sm" aria-busy={isLoading && mode === 'FILTERED'} onClick={() => { setMode('FILTERED'); setActiveChip(null); setRefineOpen(false); generate({ mode: 'FILTERED' }); }}>
+                <Button type="button" variant="play" size="sm" aria-busy={isLoading && mode === 'FILTERED'} onClick={() => { setMode('FILTERED'); setTextOpts(null); setActiveChip(null); setRefineOpen(false); generate({ mode: 'FILTERED' }); }}>
                   Pick with these
                 </Button>
                 {mode === 'FILTERED' && (
-                  <Button type="button" variant="quiet" size="sm" onClick={() => { setMode('SMART'); setRefineOpen(false); generate({ mode: 'SMART' }); }}>
+                  <Button type="button" variant="quiet" size="sm" onClick={() => { setMode('SMART'); setTextOpts(null); setRefineOpen(false); generate({ mode: 'SMART' }); }}>
                     Back to my taste
                   </Button>
                 )}
@@ -381,15 +405,25 @@ export function PickScreen({ onPick }: { onPick?: (pick: Recommendation) => void
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showSeen} onOpenChange={setShowSeen}>
+      <Dialog open={showSeen} onOpenChange={(o) => { setShowSeen(o); if (!o) setNote(''); }}>
         <DialogContent className="max-w-sm">
           <DialogTitle className="font-display text-xl font-semibold">Seen it. How was it?</DialogTitle>
           <p className="text-sm text-muted-foreground">Your answer shapes what comes next.</p>
+          <label htmlFor="seen-note" className="sr-only">Anything specific? (optional)</label>
+          <input
+            id="seen-note"
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={200}
+            placeholder="Anything specific? (optional)"
+            className="h-10 w-full rounded-md border border-border bg-transparent px-3 text-sm text-foreground caret-accent outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus:border-accent focus:ring-3 focus:ring-accent/35"
+          />
           <div className="mt-2 flex gap-3">
-            <Button variant="play" className="flex-1" onClick={() => { act('LIKED'); generate(); }}>Loved it</Button>
-            <Button variant="ghost" className="flex-1" onClick={() => act('DISLIKED')}>Not for me</Button>
+            <Button variant="play" className="flex-1" onClick={() => { act('LIKED', note); generate(); }}>Loved it</Button>
+            <Button variant="ghost" className="flex-1" onClick={() => act('DISLIKED', note)}>Not for me</Button>
           </div>
-          <button type="button" onClick={() => act('WATCHED')} className="mt-1 cursor-pointer text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">
+          <button type="button" onClick={() => act('WATCHED', note)} className="mt-1 cursor-pointer text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">
             Just mark as seen
           </button>
         </DialogContent>

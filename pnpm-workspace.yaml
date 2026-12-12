@@ -1,8 +1,8 @@
-ignoredBuiltDependencies:
-  - '@scarf/scarf'
-  - '@tree-sitter-grammars/tree-sitter-yaml'
-  - core-js-pure
-  - sharp
-  - tree-sitter
-  - tree-sitter-json
-  - unrs-resolver
+allowBuilds:
+  '@scarf/scarf': false
+  '@tree-sitter-grammars/tree-sitter-yaml': false
+  core-js-pure: false
+  sharp: false
+  tree-sitter: false
+  tree-sitter-json: false
+  unrs-resolver: false

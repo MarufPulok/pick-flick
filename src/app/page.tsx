@@ -38,9 +38,9 @@ export default function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href={start} className={cn(cta, 'w-full sm:w-auto')}>Get tonight&apos;s pick</Link>
-              <Link href="/search" className="inline-flex h-12 w-full items-center justify-center rounded-md border border-border px-6 text-[15px] font-medium hover:bg-foreground/6 sm:w-auto">
+              {status === 'authenticated' && <Link href="/search" className="inline-flex h-12 w-full items-center justify-center rounded-md border border-border px-6 text-[15px] font-medium hover:bg-foreground/6 sm:w-auto">
                 Search instead
-              </Link>
+              </Link>}
             </div>
 
             {lead && (
