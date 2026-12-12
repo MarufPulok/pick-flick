@@ -52,12 +52,14 @@ export async function POST(req: NextRequest) {
       const ctx = await loadSmartContext(userId);
       profileComplete = ctx.profileComplete;
       served = ctx.served;
-      log.debug('Smart mode', { profileComplete, moodGenres: validated.genres, moodLanguages: validated.languages, moodKeyword: validated.keyword });
+      log.debug('Smart mode', { profileComplete, moodGenres: validated.genres, moodLanguages: validated.languages, moodKeywords: validated.keywords });
       recommendation = await RecommendationService.generateSmartRecommendation({
         ...ctx.request,
         moodGenres: validated.genres,
         moodLanguages: validated.languages,
-        moodKeyword: validated.keyword,
+        moodKeywords: validated.keywords,
+        moodTitles: validated.titles,
+        moodTypes: validated.types,
         moodMatchAll: validated.matchAll,
       });
     } else {

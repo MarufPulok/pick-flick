@@ -1,5 +1,5 @@
 /**
- * Typed mood text -> TMDB movie genre ids (AND-ed), language codes and a theme keyword id.
+ * Typed mood text -> TMDB movie genre ids (AND-ed), language codes and theme keyword ids (OR-ed).
  * LLM first, keyword rules when it is unavailable or returns nothing usable.
  */
 
@@ -7,6 +7,8 @@ import type { MoodTextResDto } from '@/dtos';
 import { GENRE_NAMES, LANGUAGE_NAMES } from '@/config/genre-names';
 import { askJson } from '@/infrastructure/external/llm.client';
 import { tmdbClient } from '@/infrastructure/external/tmdb.client';
+import { moodTextCache } from '@/lib/cache';
+import { normTitle } from '@/services/search.service';
 import { z } from 'zod';
 
 // Movie ids only (SMART translates them to TV ids); TV Movie (10770) is not a mood.
@@ -34,7 +36,7 @@ const hasWord = (t: string, name: string) => {
 const FILLER = /\b(?:i'm|im|i|want|wanna|need|feel|feeling|like|something|some|any|a|an|the|movie|movies|film|films|show|shows|series|tv|tonight|today|watch|to|about|with|and|or|in|of|for|please|good|best|me|mood|vibes?)\b/g;
 
 /** Pure rules: genre/language name substrings plus synonyms; the leftover words become the theme. */
-export function keywordMood(text: string): { genres: string[]; languages: string[]; theme: string } {
+export function keywordMood(text: string): { genres: string[]; languages: string[]; types: MoodType[]; theme: string } {
   const t = text.toLowerCase();
   const genres = new Set<string>();
   const languages = new Set<string>();
@@ -49,35 +51,81 @@ export function keywordMood(text: string): { genres: string[]; languages: string
     rest = rest.replace(new RegExp(re.source, 'g'), ' ');
   }
   const theme = rest.replace(FILLER, ' ').replace(/[^a-z0-9 -]/g, ' ').replace(/\s+/g, ' ').trim();
-  return { genres: [...genres].slice(0, 3), languages: [...languages].slice(0, 2), theme: theme.split(' ').length <= 3 ? theme : '' };
+  const types: MoodType[] = [];
+  if (/\b(?:movies?|films?)\b/.test(t)) types.push('MOVIE');
+  if (/\b(?:series|shows?|tv)\b/.test(t)) types.push('SERIES');
+  return { genres: [...genres].slice(0, 3), languages: [...languages].slice(0, 2), types, theme: theme.split(' ').length <= 3 ? theme : '' };
 }
 
 /** A theme becomes a TMDB keyword id only on an exact name match, so free text can't drift to a lookalike. */
 async function themeToKeyword(theme: string): Promise<number | null> {
-  const name = theme.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-  return name ? tmdbClient.getKeywordId(name, true) : null;
+  const name = theme.toLowerCase().replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name) return null;
+  // TMDB spells some with a hyphen ("mind-bending"), most with a space ("time travel").
+  for (const n of new Set([name, name.replace(/-/g, ' ')])) {
+    const id = await tmdbClient.getKeywordId(n, true);
+    if (id) return id;
+  }
+  return null;
 }
 
-const LlmSchema = z.object({ genres: z.array(z.string()), languages: z.array(z.string()), keyword: z.string() });
+async function toKeywordIds(names: string[]): Promise<number[]> {
+  const ids = await Promise.all(names.slice(0, 4).map(themeToKeyword));
+  return [...new Set(ids.filter((id): id is number => id !== null))];
+}
+
+/** Suggested titles kept only on an exact (normalized) title match, so invented ones drop out. */
+async function resolveTitles(names: string[]): Promise<{ tmdbId: number; media: 'movie' | 'tv' }[]> {
+  const found = await Promise.all(
+    names.slice(0, 8).map(async (name) => {
+      try {
+        const want = normTitle(name);
+        const hit = (await tmdbClient.searchMulti(name, 1)).results.find(
+          (r) => r.media_type !== 'person' && [r.title, r.name, r.original_title, r.original_name].some((n) => n && normTitle(n) === want)
+        );
+        return hit ? { tmdbId: hit.id, media: hit.media_type as 'movie' | 'tv' } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  const seen = new Set<string>();
+  return found.filter((t): t is { tmdbId: number; media: 'movie' | 'tv' } => !!t && !seen.has(`${t.media}:${t.tmdbId}`) && !!seen.add(`${t.media}:${t.tmdbId}`));
+}
+
+const LlmSchema = z.object({ genres: z.array(z.string()), languages: z.array(z.string()), types: z.array(z.string()), keywords: z.array(z.string()), titles: z.array(z.string()) });
+const TYPES = ['MOVIE', 'SERIES', 'ANIME'] as const;
+type MoodType = (typeof TYPES)[number];
 
 const PROMPT_RULES =
   `Rules:\n` +
   `- genres: the genres the text asks for. They are combined with AND, so use the fewest that capture it (max 3). ` +
   `"horror comedy" is both 27 and 35; a vague mood gets one genre; a plain theme like "time travel" gets none.\n` +
   `- languages: only languages or regional cinemas the text names ("english", "hindi", "bollywood", "k-drama"). Otherwise []. "anime" means genre 16 plus language ja.\n` +
-  `- keyword: a plot theme or subject that is not a genre, as a short lowercase TMDB keyword ` +
-  `("time travel", "heist", "zombie", "time loop", "serial killer", "road trip"). "" if none.\n` +
-  `Examples:\n` +
-  `"time travel english" -> {"genres":[],"languages":["en"],"keyword":"time travel"}\n` +
-  `"horror comedy english or hindi" -> {"genres":["27","35"],"languages":["en","hi"],"keyword":""}\n` +
-  `"something cozy" -> {"genres":["35"],"languages":[],"keyword":""}\n` +
-  `"korean zombie thriller" -> {"genres":["53"],"languages":["ko"],"keyword":"zombie"}\n` +
-  `"isekai anime" -> {"genres":["16"],"languages":["ja"],"keyword":"isekai"}\n`;
+  `- types: only formats the text names: "movie"/"film" -> MOVIE, "series"/"show" -> SERIES, "anime series" -> ANIME. Otherwise [].\n` +
+  `- keywords: up to 4 short lowercase TMDB keywords, combined with OR. For a theme, the theme itself ` +
+  `("time travel", "heist", "zombie", "time loop", "serial killer"). For a vibe that is not a genre ("mind bending", "cozy", "dark"), ` +
+  `concrete plot devices or subjects that tag such titles, not adjectives or the vibe word itself. [] if the text is only genres and languages.\n` +
+  `- titles: up to 8 real, well-known movies, series or anime that fit the whole request, in its named languages if any. ` +
+  `Plain title (year only to disambiguate). Never invent one.\n` +
+  `Examples (titles shortened):\n` +
+  `"time travel english" -> {"genres":[],"languages":["en"],"types":[],"keywords":["time travel"],"titles":["Back to the Future","Looper","Predestination"]}\n` +
+  `"horror comedy english or hindi" -> {"genres":["27","35"],"languages":["en","hi"],"types":[],"keywords":[],"titles":["Shaun of the Dead","Stree","Bhool Bhulaiyaa"]}\n` +
+  `"mind bending sci-fi movie" -> {"genres":["878"],"languages":[],"types":["MOVIE"],"keywords":["time loop","dream world","parallel world","philosophy"],"titles":["Inception","Primer","Coherence","Dark"]}\n` +
+  `"something cozy" -> {"genres":["35"],"languages":[],"types":[],"keywords":["heartwarming","slice of life","small town","friendship"],"titles":["Paddington 2","Ted Lasso","Chef"]}\n` +
+  `"korean zombie thriller" -> {"genres":["53"],"languages":["ko"],"types":[],"keywords":["zombie"],"titles":["Train to Busan","Kingdom","#Alive"]}\n` +
+  `"isekai anime" -> {"genres":["16"],"languages":["ja"],"types":[],"keywords":["isekai"],"titles":["Re:Zero","Mushoku Tensei"]}\n`;
 
-/** `useLlm` false (per-user budget spent) goes straight to the rules. */
-export async function parseMoodText(text: string, useLlm = true): Promise<MoodTextResDto> {
+/**
+ * `canUseLlm` is asked only on a cache miss, so a repeated mood costs no budget.
+ * Only real LLM answers are cached; rules output is cheap and a failure must not stick.
+ */
+export async function parseMoodText(text: string, canUseLlm: () => boolean = () => true): Promise<MoodTextResDto> {
+  const cacheKey = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  const cached = moodTextCache.get(cacheKey);
+  if (cached) return cached;
   const list = (m: Record<string, string>) => Object.entries(m).map(([k, v]) => `${k}=${v}`).join(', ');
-  const out = useLlm
+  const out = canUseLlm()
     ? await askJson({
         feature: 'mood-text',
         dailyLimit: 300,
@@ -92,9 +140,14 @@ export async function parseMoodText(text: string, useLlm = true): Promise<MoodTe
   if (out) {
     const genres = out.genres.filter((g) => Object.hasOwn(GENRES, g)).slice(0, 3);
     const languages = out.languages.filter((l) => Object.hasOwn(LANGUAGE_NAMES, l)).slice(0, 2);
-    const keywordId = await themeToKeyword(out.keyword);
-    if (genres.length || languages.length || keywordId) return { genres, languages, keywordId, source: 'llm' };
+    const types = [...new Set(out.types.filter((t): t is MoodType => (TYPES as readonly string[]).includes(t)))];
+    const [keywordIds, titles] = await Promise.all([toKeywordIds(out.keywords), resolveTitles(out.titles)]);
+    if (genres.length || languages.length || keywordIds.length || titles.length) {
+      const res: MoodTextResDto = { genres, languages, types, keywordIds, titles, source: 'llm' };
+      moodTextCache.set(cacheKey, res, 24 * 60 * 60 * 1000);
+      return res;
+    }
   }
   const { theme, ...rules } = keywordMood(text);
-  return { ...rules, keywordId: await themeToKeyword(theme), source: 'rules' };
+  return { ...rules, keywordIds: await toKeywordIds(theme ? [theme] : []), titles: [], source: 'rules' };
 }

@@ -56,7 +56,7 @@ interface SearchOptions {
  * Search Service
  */
 /** Lowercase, drop a trailing "(1993)", strip punctuation, collapse spaces. */
-const normTitle = (s: string) =>
+export const normTitle = (s: string) =>
   s.toLowerCase().replace(/\s*\(\d{4}\)\s*$/, '').replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 export class SearchService {
