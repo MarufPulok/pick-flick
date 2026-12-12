@@ -5,6 +5,8 @@
  */
 
 import { ContentType } from '@/dtos/common.dto';
+import { titleLookupCache } from '@/lib/cache';
+import { describeToTitles } from '@/services/llm-features.service';
 import {
     tmdbClient,
     TMDBMultiSearchResult,
@@ -50,6 +52,10 @@ interface SearchOptions {
 /**
  * Search Service
  */
+/** Lowercase, drop a trailing "(1993)", strip punctuation, collapse spaces. */
+const normTitle = (s: string) =>
+  s.toLowerCase().replace(/\s*\(\d{4}\)\s*$/, '').replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+
 export class SearchService {
   /**
    * Search across all content types
@@ -93,12 +99,24 @@ export class SearchService {
         return scoreB - scoreA;
       });
 
+      // Vague description with few hits: let the LLM guess titles, verified through TMDB.
+      if (page === 1 && !filterTypes && results.length < 3 && query.trim().split(/\s+/).length >= 3) {
+        const seen = new Set(results.map(r => `${r.type}:${r.tmdbId}`));
+        for (const extra of await this.searchByDescription(query.trim())) {
+          const key = `${extra.type}:${extra.tmdbId}`;
+          if (!seen.has(key) && (extra.rating >= minRating)) {
+            seen.add(key);
+            results.push(extra);
+          }
+        }
+      }
+
       return {
         results,
         query: query.trim(),
         page: response.page,
         totalPages: response.total_pages,
-        totalResults: response.total_results,
+        totalResults: Math.max(response.total_results, results.length),
       };
     } catch (error) {
       console.error('[SearchService] Search failed:', error);
@@ -110,6 +128,29 @@ export class SearchService {
         totalResults: 0,
       };
     }
+  }
+
+  private static async searchByDescription(query: string): Promise<SearchResultItem[]> {
+    const cacheKey = query.toLowerCase().replace(/\s+/g, ' ');
+    let titles = titleLookupCache.get(cacheKey) as string[] | undefined;
+    if (!titles) {
+      titles = await describeToTitles(query);
+      titleLookupCache.set(cacheKey, titles, 24 * 60 * 60 * 1000);
+    }
+    const found = await Promise.all(
+      titles.map(async title => {
+        try {
+          const res = await tmdbClient.searchMulti(title, 1);
+          const want = normTitle(title);
+          const top = res.results.find(r => r.media_type !== 'person' &&
+            [r.title, r.name, r.original_title, r.original_name].some(n => n && normTitle(n) === want));
+          return top ? this.transformResult(top) : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    return found.filter((r): r is SearchResultItem => r !== null);
   }
 
   /**

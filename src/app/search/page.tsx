@@ -11,6 +11,7 @@ import { TrendingSection } from '@/components/dashboard/trending-section';
 import { Button } from '@/components/ui/button';
 import { storage } from '@/lib/storage';
 import { cn } from '@/lib/utils';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -206,6 +207,15 @@ function SearchContent() {
  * Search Page with Suspense boundary
  */
 export default function SearchPage() {
+  const { status } = useSession();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/login');
+  }, [status, router]);
+
+  if (status !== 'authenticated') return <div className="min-h-dvh" aria-busy="true" />;
+
   return (
     <Suspense fallback={<div className="min-h-dvh" aria-busy="true" />}>
       <SearchContent />

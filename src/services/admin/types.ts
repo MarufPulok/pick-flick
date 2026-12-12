@@ -152,7 +152,7 @@ export interface SystemData {
   uptimeSec: number;
   mongo: 'connected' | 'connecting' | 'disconnected';
   tmdbConfigured: boolean;
-  bytezConfigured: boolean;
+  llmProviders: string[];
   caches: { name: string; size: number; hits: number; misses: number; hitRate: number }[];
   diversity: {
     users: number;

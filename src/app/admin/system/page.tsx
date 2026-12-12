@@ -9,7 +9,7 @@ export default async function AdminSystemPage() {
   const health: [string, string, boolean][] = [
     ['MongoDB', s.mongo, s.mongo !== 'connected'],
     ['TMDB', s.tmdbConfigured ? 'key set' : 'key missing', !s.tmdbConfigured],
-    ['Bytez mood AI', s.bytezConfigured ? 'key set' : 'key missing, off', !s.bytezConfigured],
+    ['LLM', s.llmProviders.join(' → ') || 'no keys, fallbacks only', !s.llmProviders.length],
   ];
   const share = s.diversity.hero.typeShare;
 

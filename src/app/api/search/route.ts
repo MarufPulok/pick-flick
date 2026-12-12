@@ -3,6 +3,7 @@
  * GET /api/search - Search for movies, TV shows, and people
  */
 
+import { auth } from '@/lib/auth';
 import { SearchService } from '@/services/search.service';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -16,6 +17,12 @@ const QuerySchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
+    // Signed-in only: a vague query can spend the shared LLM budget.
+    const session = await auth();
+    if (!session?.user?.email) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const searchParams = Object.fromEntries(request.nextUrl.searchParams);
     const parsed = QuerySchema.safeParse(searchParams);
 

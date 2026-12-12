@@ -43,7 +43,7 @@ export function GlobalNav() {
         </Link>
 
         <nav className="flex items-center gap-5 text-[15px] sm:gap-8">
-          {(authed ? LINKS : LINKS.slice(0, 1)).map((l) => (
+          {(authed ? LINKS : []).map((l) => (
             <Link
               key={l.href}
               href={l.href}

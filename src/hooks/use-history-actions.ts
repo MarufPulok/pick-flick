@@ -20,6 +20,7 @@ interface RecordActionParams {
   // For preference weight learning
   genreIds?: number[];
   originalLanguage?: string;
+  note?: string;
 }
 
 export function useHistoryActions() {
