@@ -633,7 +633,11 @@ export class RecommendationService {
     const mood = request.moodGenres?.length ? request.moodGenres : null;
     const genres = mood ?? request.genres;
     const weights = request.weights ?? {};
-    const types = request.contentTypes;
+    // ANIME is always Japanese, so a mood language without 'ja' ("Korean night") drops that lane.
+    const moodNoJa = !!request.moodLanguages?.length && !request.moodLanguages.includes('ja');
+    const types = moodNoJa && request.contentTypes.some((t) => t !== 'ANIME')
+      ? request.contentTypes.filter((t) => t !== 'ANIME')
+      : request.contentTypes;
 
     // 2. Filter (also used by discover to judge thinness): already seen, wrong
     // type, quality floor, language. Seed-sourced candidates may be in any

@@ -247,6 +247,8 @@ export const similarCache = new TTLCache<unknown>({ maxSize: 300, name: 'similar
 export const searchCache = new TTLCache<unknown>({ maxSize: 200, name: 'search' });
 export const trendingCache = new TTLCache<unknown>({ maxSize: 50, name: 'trending' });
 export const recommendationsCache = new TTLCache<unknown>({ maxSize: 300, name: 'recommendations' });
+/** LLM description-to-titles lookups for search, keyed by normalized query. */
+export const titleLookupCache = new TTLCache<unknown>({ maxSize: 200, name: 'titleLookup' });
 /** Per-user picks served recently (key -> when/type/primary genre), so the hero rotates and diversity can decay. */
 export const servedCache = new TTLCache<Map<string, { at: number; type: string; genre?: string }>>({ maxSize: 1000, name: 'served' });
 
@@ -263,6 +265,7 @@ export function getAllCacheStats() {
     searchCache,
     trendingCache,
     recommendationsCache,
+    titleLookupCache,
   ];
 
   const stats = caches.map(cache => cache.getStats());
@@ -297,5 +300,6 @@ export function clearAllCaches(): void {
   searchCache.clear();
   trendingCache.clear();
   recommendationsCache.clear();
+  titleLookupCache.clear();
 }
 
