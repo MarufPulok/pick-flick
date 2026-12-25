@@ -22,6 +22,8 @@ const eventSchema = new Schema(
     path: { type: String },
     /** view: external referrer host, first view of a visit only. */
     ref: { type: String },
+    /** view: campaign tag from ?src=, on any view whose URL carries it. */
+    src: { type: String },
     /** player: embed provider id and what happened. */
     provider: { type: String },
     status: { type: String, enum: PLAYER_STATUSES },

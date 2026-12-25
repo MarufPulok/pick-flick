@@ -95,7 +95,7 @@ There is **no middleware**. Protection is per-route: user-scoped API routes (`hi
 - `WatchlistModel` — saved content
 - `BlacklistModel` — explicitly excluded content
 - `ViewingProgressModel` — per-user viewing records; backs "Continue Watching" (`/api/continue-watching`), exclusions and seeds; `learned` marks a qualified play
-- `EventModel` — usage beacons (`view`, `player` source outcome, `chip` tap) keyed by a random browser `anonId` (localStorage `pf_anon_id`), optional userId, device class; no IP or raw UA; 120-day TTL. Sent by `track()` (`src/lib/track.ts`) from `PageViewTracker` (root layout), `StreamPlayer` and the mood chips
+- `EventModel` — usage beacons (`view`, `player` source outcome, `chip` tap) keyed by a random browser `anonId` (localStorage `pf_anon_id`), optional userId, device class; no IP or raw UA; 120-day TTL. A view whose URL has `?src=` also carries `src`, the campaign tag of a shared link (Traffic → Shared links). `recordEvent` drops obvious bots by user agent and `track()` skips automated browsers (`navigator.webdriver`). Sent by `track()` (`src/lib/track.ts`) from `PageViewTracker` (root layout), `StreamPlayer` and the mood chips
 
 ### Streaming
 

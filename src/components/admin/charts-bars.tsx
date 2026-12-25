@@ -41,7 +41,7 @@ export function BarList({
     <ul className="space-y-2">
       {rows.map((r) => (
         <li key={r.label} className="grid grid-cols-[minmax(6rem,9rem)_1fr_3.5rem] items-center gap-3 text-[13px]">
-          <span className={cn('truncate text-muted-foreground', mono && 'font-mono')}>{r.label}</span>
+          <span title={r.label} className={cn('truncate text-muted-foreground', mono && 'font-mono')}>{r.label}</span>
           <span className="h-3 rounded-[2px] bg-border/40">
             <span className={cn('block h-full rounded-[2px]', r.tone === 'bad' ? 'bg-destructive' : 'bg-foreground/85')} style={{ width: `${(r.value / top) * 100}%` }} />
           </span>

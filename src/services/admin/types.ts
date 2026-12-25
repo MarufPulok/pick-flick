@@ -144,6 +144,8 @@ export interface TrafficData {
   routes: { path: string; views: number }[];
   devices: { device: 'phone' | 'tablet' | 'desktop'; share: number }[];
   referrers: { host: string; visits: number; share: number }[];
+  /** Distinct visitors per ?src= campaign tag, and how many of them signed in. */
+  sources: { src: string; visitors: number; signedIn: number }[];
   providers: { id: string; name: string; attempts: number; loadRate: number | null; timeoutRate: number | null; switchRate: number | null; medianLoadMs: number | null }[];
   anonFunnel: { visitors: number; searched: number; openedPlayer: number; signedIn: number };
 }

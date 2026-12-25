@@ -14,6 +14,7 @@ export const EventReqSchema = z.discriminatedUnion('type', [
     anonId,
     path: z.string().max(200).startsWith('/'),
     ref: z.string().max(100).optional(),
+    src: z.string().regex(/^[a-z0-9_-]{1,40}$/).optional(),
   }),
   z.object({
     type: z.literal('player'),
