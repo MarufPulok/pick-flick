@@ -23,6 +23,7 @@ type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : n
 /** Fire-and-forget; never throws. */
 export function track(event: DistributiveOmit<EventReqDto, 'anonId'>): void {
   try {
+    if (navigator.webdriver) return;
     const json = JSON.stringify({ ...event, anonId: getAnonId() });
     if (navigator.sendBeacon?.('/api/events', new Blob([json], { type: 'application/json' }))) return;
     void fetch('/api/events', { method: 'POST', body: json, keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});

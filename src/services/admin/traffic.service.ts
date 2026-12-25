@@ -17,6 +17,7 @@ interface EventRow {
   device: 'phone' | 'tablet' | 'desktop';
   path?: string;
   ref?: string;
+  src?: string;
   provider?: string;
   status?: 'attempt' | 'loaded' | 'timeout' | 'switched';
   ms?: number;
@@ -54,6 +55,7 @@ function emptyTraffic(range: AdminRange, trackingSince: string | null): TrafficD
     routes: [],
     devices: [],
     referrers: [],
+    sources: [],
     providers: [],
     anonFunnel: { visitors: 0, searched: 0, openedPlayer: 0, signedIn: 0 },
   };
@@ -97,6 +99,9 @@ export async function getTraffic(range: AdminRange): Promise<TrafficData> {
   const deviceCounts = count([...deviceOf.values()]);
   const refs = views.flatMap((v) => (v.ref ? [v.ref] : []));
 
+  const bySrc = new Map<string, Set<string>>();
+  for (const v of views) if (v.src) bySrc.set(v.src, (bySrc.get(v.src) ?? new Set<string>()).add(v.anonId));
+
   // Visitors seen at least once without a session, and how far they got.
   const anon = new Set(rows.filter((r) => !r.userId).map((r) => r.anonId));
   const reached = (pred: (r: EventRow) => boolean) => new Set(rows.filter((r) => anon.has(r.anonId) && pred(r)).map((r) => r.anonId)).size;
@@ -121,6 +126,9 @@ export async function getTraffic(range: AdminRange): Promise<TrafficData> {
     referrers: [...count(refs)]
       .map(([host, visits]) => ({ host, visits, share: visits / refs.length }))
       .sort((a, b) => b.visits - a.visits),
+    sources: [...bySrc]
+      .map(([src, ids]) => ({ src, visitors: ids.size, signedIn: [...ids].filter((id) => signedIn.has(id)).length }))
+      .sort((a, b) => b.visitors - a.visitors),
     providers: providerStats(rows.filter((r) => r.type === 'player')),
     anonFunnel: {
       visitors: anon.size,

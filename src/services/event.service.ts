@@ -15,11 +15,15 @@ export function deviceFromUserAgent(ua: string | null): 'phone' | 'tablet' | 'de
   return 'desktop';
 }
 
-/** Never throws. */
+/** The lookbehind spares CUBOT, a real phone brand. */
+const BOT_UA = /(?<!cu)bot|crawl|spider|headless|screenshot|lighthouse|preview/i;
+
+/** Never throws. Events from bots or with no user agent are dropped. */
 export async function recordEvent(
   input: EventReqDto,
   ctx: { userId?: string; userAgent: string | null }
 ): Promise<void> {
+  if (!ctx.userAgent || BOT_UA.test(ctx.userAgent)) return;
   try {
     await connectToDatabase();
     await EventModel.create({ ...input, userId: ctx.userId, device: deviceFromUserAgent(ctx.userAgent) });

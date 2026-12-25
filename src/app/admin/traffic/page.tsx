@@ -100,6 +100,10 @@ export default async function AdminTrafficPage({ searchParams }: { searchParams:
             <SectionTitle note="external, first view of a visit">Referrers</SectionTitle>
             {t.referrers.length ? <BarList mono rows={t.referrers.slice(0, 8).map((r) => ({ label: r.host, value: r.share }))} max={1} /> : <Empty>Everyone arrived directly.</Empty>}
           </section>
+          <section>
+            <SectionTitle note="visitors by ?src= tag">Shared links</SectionTitle>
+            {t.sources.length ? <BarList rows={t.sources.slice(0, 8).map((s) => ({ label: `${s.src} (${num(s.signedIn)} signed in)`, value: s.visitors }))} format={(v) => num(v)} /> : <Empty>No tagged links yet. Add ?src=reddit to a link you share.</Empty>}
+          </section>
         </div>
       </div>
     </>
